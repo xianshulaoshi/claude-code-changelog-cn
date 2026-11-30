@@ -3,7 +3,7 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'scripts/build-pages.mjs', 'lib/parse.mjs', '.github/workflows/deploy.yml']
+    paths: ['docs/**', 'scripts/build-pages.mjs', 'lib/render-html.mjs', 'lib/render.mjs', 'lib/categorize.mjs', 'lib/parse.mjs', '.github/workflows/deploy.yml']
   workflow_dispatch:
   # update.yml 用 GITHUB_TOKEN 推送，按 GitHub 防递归规则不会触发 push 事件，
   # 因此在其运行结束后通过 workflow_run 链式触发部署（官方推荐的接力方案）

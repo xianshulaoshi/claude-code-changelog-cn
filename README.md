@@ -104,7 +104,7 @@ node cli.mjs --model glm-4.7
 
 仓库：<https://github.com/xianshulaoshi/claude-code-changelog-cn>
 
-- `docs/` 保存首页和每个版本的 Markdown。`.github/workflows/deploy.yml` 从这些文件生成发布目录 `out/site/`，包含 `archive.html`、`versions/<版本号>.html` 和 `sitemap.xml`。新版本随每次发布自动加入归档和 sitemap。
+- `docs/` 保存首页和每个版本的 Markdown。`.github/workflows/deploy.yml` 从这些文件生成发布目录 `out/site/`。首页和 `versions/<版本号>.html` 共用更新日志界面，独立地址会直接打开对应版本。原 `archive.html` 地址会返回首页，新版本随发布加入 sitemap。
 - 本地可用 `node scripts/build-pages.mjs` 生成发布制品，输出目录需是尚未创建的目录。也可将另一个输出路径作为第一个参数传入。
 - 上线后，在 Google Search Console 添加并验证站点的 URL 前缀属性 `https://xianshulaoshi.github.io/claude-code-changelog-cn/`，然后在站点地图报告提交 `sitemap.xml`。同一文件也可提交至 Bing Webmaster Tools。
 
