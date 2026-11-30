@@ -670,7 +670,7 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding:0 20px 40px
   </aside>
   <main id="main">
     <div class="meta-body" id="metaBody"></div>
-      <section class="version" data-version="2.1.332" data-idx="0">
+      <section class="version current" data-version="2.1.332" data-idx="0">
         <header class="vhead">
           <h2>2.1.332</h2>
           <span class="vdate">🗓 2026-11-24</span>
@@ -30546,6 +30546,7 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding:0 20px 40px
   /* ---------- 单版本分页 ---------- */
   var secs = Array.prototype.slice.call(document.querySelectorAll('.version'));
   var idx = 0;
+  var homeTitle = document.title;
 
   var sel = document.getElementById('sel');
   secs.forEach(function(s, i){
@@ -30572,7 +30573,9 @@ footer{text-align:center;color:var(--muted);font-size:12.5px;padding:0 20px 40px
         location.hash = secs[idx].getAttribute('data-version');
       }
     }
-    document.title = 'v' + secs[idx].getAttribute('data-version') + ' · Claude Code 更新日志（中文版）';
+    document.title = location.hash
+      ? 'v' + secs[idx].getAttribute('data-version') + ' · Claude Code 更新日志（中文版）'
+      : homeTitle;
   }
 
   function idxOfVersion(v){

@@ -104,7 +104,9 @@ node cli.mjs --model glm-4.7
 
 仓库：<https://github.com/xianshulaoshi/claude-code-changelog-cn>
 
-- `docs/` 为站点目录（`index.html` + `versions/<版本号>.md` 每版本一档），由 `.github/workflows/deploy.yml` 在 push 后自动发布到 GitHub Pages
+- `docs/` 保存首页和每个版本的 Markdown。`.github/workflows/deploy.yml` 从这些文件生成发布目录 `out/site/`，包含 `archive.html`、`versions/<版本号>.html` 和 `sitemap.xml`。新版本随每次发布自动加入归档和 sitemap。
+- 本地可用 `node scripts/build-pages.mjs` 生成发布制品，输出目录需是尚未创建的目录。也可将另一个输出路径作为第一个参数传入。
+- 上线后，在 Google Search Console 添加并验证站点的 URL 前缀属性 `https://xianshulaoshi.github.io/claude-code-changelog-cn/`，然后在站点地图报告提交 `sitemap.xml`。同一文件也可提交至 Bing Webmaster Tools。
 
 ## 自动更新（新版本 → 翻译 → 发布，全自动）
 
@@ -175,7 +177,7 @@ cp update.env.example update.env && vim update.env    # 填 ANTHROPIC_AUTH_TOKEN
 
 ```bash
 ./update.sh        # 增量更新到最新版本并部署（全量收录）
-./deploy.sh 30     # 手动收录最近 30 个版本并部署（注意：会把站点收录范围缩小到 N 个，下次 update.sh 恢复全量）
+./deploy.sh 30     # 手动更新最近 30 个版本并部署（首页展示这 30 个版本，归档保留已有历史版本）
 ```
 
 ## 工作原理

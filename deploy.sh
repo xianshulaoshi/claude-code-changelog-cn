@@ -3,17 +3,16 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-LIMIT="${1:-10}"          # 默认收录最近 10 个版本；./deploy.sh 30 收录 30 个；./deploy.sh all 全部版本
+LIMIT="${1:-10}"          # 默认更新最近 10 个版本；./deploy.sh 30 更新 30 个；./deploy.sh all 更新全部版本
 if [ "$LIMIT" = "all" ]; then
   node cli.mjs --all
 else
   node cli.mjs --limit "$LIMIT"
 fi
 
-mkdir -p docs
+mkdir -p docs/versions
 cp out/index.html docs/index.html
-rm -rf docs/versions
-cp -R out/versions docs/versions
+cp out/versions/*.md docs/versions/
 
 git add docs out/cache.json
 if git diff --cached --quiet; then
