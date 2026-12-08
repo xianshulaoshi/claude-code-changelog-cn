@@ -60,8 +60,8 @@ if (!latest) throw new Error('docs/versions 中没有版本记录');
 
 const savedHome = fs.readFileSync('docs/index.html', 'utf8');
 const savedMetadata = savedHome.match(/<script id="page-data" type="application\/json">([^<]+)<\/script>/);
-const { latestNpm, generatedAt } = JSON.parse(savedMetadata?.[1] || '{}');
-const viewer = { data, latestNpm, generatedAt, published: true };
+const { generatedAt } = JSON.parse(savedMetadata?.[1] || '{}');
+const viewer = { data, generatedAt, published: true };
 
 // 使用新的输出目录，避免发布旧的生成文件或修改 docs 源文件。
 fs.mkdirSync(output);

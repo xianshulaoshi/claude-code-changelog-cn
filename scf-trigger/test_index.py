@@ -31,6 +31,7 @@ DEFAULT_SITE = 'https://xianshulaoshi.github.io/claude-code-changelog-cn'
 GOOD_MD = '# v\n\n> 🗓 2026-11-23 发布\n'.encode('utf-8')
 NO_DATE_MD = '# v\n\n正文\n'.encode('utf-8')
 OTHER_MD = '# v\n\n> 🗓 内容不同\n'.encode('utf-8')
+NO_VERSION = object()  # 假网络的 upstream=NO_VERSION：上游 changelog 开头没有版本标题
 
 
 def load(env=None):
@@ -79,12 +80,14 @@ def quiet():
 class FakeNet:
     """假网络：替换 index.py 的 http() / gh()，按 URL 路由并记录全部调用。
 
-    各响应属性设为异常实例即抛出该异常。gh_commits / anon_commits 是最近一次 docs 提交的标题。
+    各响应属性设为异常实例即抛出该异常。upstream 是上游 changelog 的最新版本号（默认与 docs_ver 相同），
+    gh_commits / anon_commits 是最近一次 docs 提交的标题。
     """
 
-    def __init__(self, npm='2.1.331', docs_ver='2.1.331', gh_commits=None, anon_commits=None,
+    def __init__(self, docs_ver='2.1.331', upstream=None, gh_commits=None, anon_commits=None,
                  repo_md=GOOD_MD, site_md=GOOD_MD, enable=None, dispatch=None):
-        self.npm, self.docs_ver = npm, docs_ver
+        self.docs_ver = docs_ver
+        self.upstream = docs_ver if upstream is None else upstream
         commit_msg = 'docs: 自动更新至 v{}（x）'.format(docs_ver)
         self.gh_commits = commit_msg if gh_commits is None else gh_commits
         self.anon_commits = commit_msg if anon_commits is None else anon_commits
@@ -105,10 +108,13 @@ class FakeNet:
     def http(self, method, url, headers=None, body=None, timeout=10):
         self.calls.append(('http', method, url))
         m = self.mod
-        if url == m.NPM_LATEST:
-            return self._either(self.npm, lambda v: (200, json.dumps({'version': v}).encode('utf-8')))
         if url == m.GH_API + commits_path(m):
             return self._either(self.anon_commits, self._commit_list)
+        if url == m.UPSTREAM:
+            def upstream_head(value):  # NO_VERSION → 文件开头没有版本标题
+                text = '# Changelog\n\n' if value is NO_VERSION else '# Changelog\n\n## {}\n'.format(value)
+                return 206, text.encode('utf-8')
+            return self._either(self.upstream, upstream_head)
         if url == '{}/docs/versions/{}.md'.format(m.RAW, self.docs_ver):
             return self._either(self.repo_md, lambda v: (200, v))
         if url == '{}/versions/{}.md'.format(m.SITE, self.docs_ver):
@@ -153,19 +159,19 @@ class GateTests(unittest.TestCase):
         (action, why), net, mod = self.decide()
         self.assertEqual(action, 'skip')
         self.assertIn('线上已同步', why)
-        # 依次读 npm → commits → 仓库文件 → 线上文件，不多不少
+        # 依次读 commits → 上游 changelog → 仓库文件 → 线上文件，不多不少
         self.assertEqual([c[2] for c in net.reads()], [
-            mod.NPM_LATEST,
             commits_path(mod),
+            mod.UPSTREAM,
             '{}/docs/versions/2.1.331.md'.format(mod.RAW),
             '{}/versions/2.1.331.md'.format(mod.SITE),
         ])
 
     # —— 判定为 update：仓库侧需要重新翻译 ——
-    def test_new_npm_version_triggers_update_without_probing_site(self):
-        (action, why), net, _ = self.decide(npm='2.1.332')
+    def test_new_upstream_version_triggers_update_without_probing_site(self):
+        (action, why), net, _ = self.decide(docs_ver='2.1.337', upstream='2.1.339')
         self.assertEqual(action, 'update')
-        self.assertIn('npm 2.1.332 > docs 2.1.331', why)
+        self.assertIn('上游 changelog 2.1.339 > docs 2.1.337', why)
         self.assertFalse(any(c[2].startswith(net.mod.SITE) for c in net.reads()))
 
     def test_missing_release_date_triggers_update(self):
@@ -173,16 +179,11 @@ class GateTests(unittest.TestCase):
         self.assertEqual(action, 'update')
         self.assertIn('缺发布日期', why)
 
-    def test_docs_ahead_of_npm_still_checks_the_site(self):  # docs 领先 npm（如内测版）时同样要确认线上
-        (action, _), _, _ = self.decide(npm='2.1.330')
+    def test_docs_ahead_of_upstream_still_checks_the_site(self):  # docs 领先上游（如上游撤回了条目）时同样要确认线上
+        (action, _), _, _ = self.decide(upstream='2.1.330')
         self.assertEqual(action, 'skip')
 
     # —— 仓库侧各类查询失败：一律放行走 update ——
-    def test_npm_lookup_failure_fails_open(self):
-        (action, why), _, _ = self.decide(npm=socket.timeout('timed out'))
-        self.assertEqual(action, 'update')
-        self.assertIn('放行', why)
-
     def test_commit_message_without_version_fails_open(self):
         (action, why), _, _ = self.decide(gh_commits='chore: 改样式', anon_commits='chore: 改样式')
         self.assertEqual(action, 'update')
@@ -192,7 +193,7 @@ class GateTests(unittest.TestCase):
         (action, _), net, mod = self.decide(gh_commits=http_error(401))
         self.assertEqual(action, 'skip')
         # 先带鉴权问一次（gh 记的是路径），401 后再匿名问一次（http 记的是完整地址）
-        self.assertEqual([c[2] for c in net.reads()[1:3]], [commits_path(mod), mod.GH_API + commits_path(mod)])
+        self.assertEqual([c[2] for c in net.reads()[:2]], [commits_path(mod), mod.GH_API + commits_path(mod)])
 
     def test_commits_401_and_anonymous_403_fails_open(self):
         (action, why), _, _ = self.decide(gh_commits=http_error(401), anon_commits=http_error(403))
@@ -202,6 +203,19 @@ class GateTests(unittest.TestCase):
     def test_commits_500_fails_open(self):
         (action, _), _, _ = self.decide(gh_commits=http_error(500))
         self.assertEqual(action, 'update')
+
+    def test_upstream_lookup_failure_fails_open(self):
+        for err in (socket.timeout('timed out'), urllib.error.URLError('dns'), http_error(500)):
+            with self.subTest(error=err):
+                (action, why), _, _ = self.decide(upstream=err)
+                self.assertEqual(action, 'update')
+                self.assertIn('上游 changelog 查询失败', why)
+                self.assertIn('放行', why)
+
+    def test_upstream_head_without_version_heading_fails_open(self):
+        (action, why), _, _ = self.decide(upstream=NO_VERSION)
+        self.assertEqual(action, 'update')
+        self.assertIn('没有版本标题', why)
 
     def test_repo_file_lookup_failure_fails_open(self):
         (action, why), _, _ = self.decide(repo_md=http_error(404))
@@ -234,7 +248,7 @@ class GateTests(unittest.TestCase):
         self.assertIn('与仓库不一致', why)
 
     def test_new_version_takes_precedence_over_site_probe(self):
-        (action, _), net, _ = self.decide(npm='2.1.332', site_md=http_error(404))
+        (action, _), net, _ = self.decide(upstream='2.1.332', site_md=http_error(404))
         self.assertEqual(action, 'update')
         self.assertFalse(any(c[2].startswith(net.mod.SITE) for c in net.reads()))
 
@@ -313,6 +327,7 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual((mod.WORKFLOW, mod.DEPLOY_WORKFLOW), ('update.yml', 'deploy.yml'))
         self.assertEqual(mod.RAW, 'https://raw.githubusercontent.com/{}/main'.format(mod.REPO))
         self.assertEqual(mod.SITE, DEFAULT_SITE)
+        self.assertEqual(mod.UPSTREAM, 'https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md')
 
     def test_env_overrides(self):
         mod = load({'REPO': 'a/b', 'BRANCH': 'dev', 'SITE': 'https://example.com/', 'GATE': '0',
@@ -354,18 +369,20 @@ class WireTests(unittest.TestCase):
     def headers(request):
         return {k.lower(): v for k, v in request.headers.items()}
 
-    def route(self, npm='2.1.331', site_error=None):
+    def route(self, upstream='2.1.331', upstream_error=None, site_error=None):
         """让 urlopen 按 URL 应答，并记录收到的每个请求。"""
         mod = self.mod
 
         def fake_urlopen(request, timeout=None):
             url = request.full_url
             self.requests.append(request)
-            if url == mod.NPM_LATEST:
-                return self.response(200, json.dumps({'version': npm}).encode('utf-8'))
             if url == mod.GH_API + commits_path(mod):
                 body = json.dumps([{'commit': {'message': 'docs: 自动更新至 v2.1.331（x）'}}]).encode('utf-8')
                 return self.response(200, body)
+            if url == mod.UPSTREAM:
+                if upstream_error is not None:
+                    raise upstream_error
+                return self.response(206, '# Changelog\n\n## {}\n'.format(upstream).encode('utf-8'))
             if url == '{}/docs/versions/2.1.331.md'.format(mod.RAW):
                 return self.response(200, GOOD_MD)
             if url == '{}/versions/2.1.331.md'.format(mod.SITE):
@@ -416,6 +433,19 @@ class WireTests(unittest.TestCase):
             self.mod.gh('GET', '/x')
         self.assertEqual(raised.exception.code, 404)
 
+    # —— 上游 changelog：只读文件开头 ——
+    def test_upstream_read_asks_for_only_the_first_4kb(self):  # 最新版本号在第一屏，不必每次下载整个 changelog
+        self.route()
+        self.assertEqual(self.mod.upstream_latest(), '2.1.331')
+        request = self.urlopen.call_args[0][0]
+        self.assertEqual(request.full_url, self.mod.UPSTREAM)
+        self.assertEqual(self.headers(request)['range'], 'bytes=0-4095')
+
+    def test_upstream_read_still_works_when_the_server_ignores_range(self):
+        whole_file = '# Changelog\n\n## 2.1.339\n\n' + '- x\n' * 500
+        self.urlopen.return_value = self.response(200, whole_file.encode('utf-8'))
+        self.assertEqual(self.mod.upstream_latest(), '2.1.339')
+
     # —— 整条链路：定时触发入口 → 门禁 → enable → dispatch，只看真实发出的请求 ——
     def test_full_stack_in_sync_reads_four_times_and_writes_nothing(self):
         self.route()
@@ -439,12 +469,19 @@ class WireTests(unittest.TestCase):
         self.assertEqual(self.writes()[-1].data, b'{"ref": "main"}')
 
     def test_full_stack_new_version_dispatches_the_update_workflow(self):
-        self.route(npm='2.1.332', site_error=http_error(404))  # 即使线上探测会失败也不该被问到
+        self.route(upstream='2.1.332', site_error=http_error(404))  # 即使线上探测会失败也不该被问到
         with quiet():
             result = self.mod.main_handler({}, None)
         self.assertEqual(result, {'status': 204, 'msg': 'triggered update.yml'})
         base = '{}/repos/{}/actions/workflows/update.yml'.format(self.mod.GH_API, self.mod.REPO)
         self.assertEqual([r.full_url for r in self.writes()], [base + '/enable', base + '/dispatches'])
+        self.assertFalse(any(r.full_url.startswith(self.mod.SITE) for r in self.requests))
+
+    def test_full_stack_upstream_unreachable_dispatches_the_update_workflow(self):  # 放行：宁可多跑一次也不漏更新
+        self.route(upstream_error=urllib.error.URLError('dns'), site_error=http_error(404))
+        with quiet():
+            result = self.mod.main_handler({}, None)
+        self.assertEqual(result, {'status': 204, 'msg': 'triggered update.yml'})
         self.assertFalse(any(r.full_url.startswith(self.mod.SITE) for r in self.requests))
 
 

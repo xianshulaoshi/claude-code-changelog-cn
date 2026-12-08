@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node cli.mjs",
     "update": "node cli.mjs",
-    "latest": "node cli.mjs --latest"
+    "latest": "node cli.mjs --latest",
+    "test": "node --test"
   }
 }

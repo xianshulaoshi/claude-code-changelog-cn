@@ -3,14 +3,13 @@
 //
 // 判断依据（满足任一即需要更新）：
 //   1. 上游 changelog 出现了 docs/versions 里还没有的版本
-//   2. npm 最新版 > 本地版本（此时 changelog 可能刚更新）
-//   3. 本地最新版本缺发布日期（npm 时间数据滞后，需要补全自愈）
+//   2. 本地最新版本缺发布日期（上次取日期时 GitHub 查询失败，需要补全自愈）
 //
 // 退出码：0 = 需要更新；1 = 已是最新；2 = 检查失败（网络等）
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fetchChangelog, fetchLatestNpmVersion, DEFAULT_SOURCES } from '../lib/source.mjs';
+import { fetchChangelog, DEFAULT_SOURCES } from '../lib/source.mjs';
 import { parseChangelog, cmpVersion } from '../lib/parse.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,10 +36,8 @@ try {
     process.exit(0);
   }
 
-  const npm = await fetchLatestNpmVersion();
   const reasons = [];
   if (cmpVersion(upstream, local) > 0) reasons.push(`上游新版本 ${upstream} > 本地 ${local}`);
-  if (npm && cmpVersion(npm, local) > 0) reasons.push(`npm 新版本 ${npm} > 本地 ${local}`);
   try {
     const md = fs.readFileSync(path.join(docsDir, `${local}.md`), 'utf8');
     if (!md.includes('🗓')) reasons.push(`本地最新 ${local} 缺发布日期，待补全`);
@@ -50,7 +47,7 @@ try {
     console.log(`NEED_UPDATE ${reasons.join('；')}`);
     process.exit(0);
   }
-  console.log(`UP_TO_DATE 本地 ${local} = 上游 ${upstream}${npm ? ` = npm ${npm}` : ''}`);
+  console.log(`UP_TO_DATE 本地 ${local} = 上游 ${upstream}`);
   process.exit(1);
 } catch (e) {
   console.error(`CHECK_FAILED ${e.message}`);

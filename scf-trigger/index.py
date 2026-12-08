@@ -1,16 +1,21 @@
 # changelog-trigger：定时触发 update.yml / deploy.yml 的腾讯云云函数（Python 3.13，零依赖）
 # 链路见 README「自动更新 → 方案 A」。每次执行三步：
 #   1. 门禁（GATE=0 可关闭），依次判定本次该做什么：
-#        update —— npm 最新版 > 仓库 docs 版本、docs 版本解析不了、或该版缺发布日期 → 触发 update.yml 重新翻译
+#        update —— 上游官方 changelog 的最新版本 > 仓库 docs 版本、docs 版本解析不了、或该版缺发布日期
+#                  → 触发 update.yml 重新翻译
 #        deploy —— 仓库侧已最新，但线上站点的该版本页缺失或与仓库不一致 → 只触发 deploy.yml 补部署
 #        skip   —— 仓库与线上都已是最新 → 本次跳过（省 ~95% 无效 runner 启动）
 #      任一查询失败一律放行触发（fail-open，宁多跑不漏更新）。
+#      「有没有新版」只认上游 changelog：站点的正文和发布日期都出自它，它没变就不可能有新东西可发。
+#      原先只看 npm `latest` 是不行的——官方分阶段发版，新版本先挂在 npm `next` 上，CHANGELOG.md 更新之后
+#      `latest` 还可能晚几小时才跟上（2026-12-07 的 v2.1.339 就晚了 5 小时以上）。那段时间门禁一直判 skip，
+#      站点只能干等间隔十几小时的 GitHub schedule。
 #      没有线上探测时 deploy.yml 一旦失败，仓库侧已经是「最新」，门禁会永远跳过、也不再有人重试部署——
 #      2026-11-23 v2.1.331 就是这样在线上卡了 4 个多小时（仓库已更新，站点还是 2.1.330）。
 #   2. 自愈 enable：PUT .../actions/workflows/<目标 workflow>/enable（幂等：204=刚启用，409=本就启用），
 #      防 GitHub 对 60 天无活动仓库自动禁用整个 workflow（含 workflow_dispatch）导致 dispatch 403。
 #   3. dispatch：POST .../dispatches（ref=main）；非 204 主动抛错 → 配合 SCF 云监控「调用错误」告警即可发现断链。
-# 环境变量：GH_PAT 必填（GitHub 细粒度 PAT：本仓库 Actions 读写；建议加勾 Contents 只读——npm 门禁靠 /commits 比对
+# 环境变量：GH_PAT 必填（GitHub 细粒度 PAT：本仓库 Actions 读写；建议加勾 Contents 只读——门禁靠 /commits 比对
 #           docs 版本，缺该权限时自动匿名重试/放行。注意 SCF 环境变量为明文存储，勿外开查看权限）
 #           REPO / WORKFLOW / BRANCH / GATE / DEPLOY_WORKFLOW / SITE 可选，默认值见下
 import json
@@ -28,7 +33,8 @@ BRANCH = os.environ.get('BRANCH', 'main')
 GATE = os.environ.get('GATE', '1') != '0'
 # 空值（如控制台删变量留下空串）同样回落到默认站点
 SITE = (os.environ.get('SITE', '').strip() or 'https://xianshulaoshi.github.io/claude-code-changelog-cn').rstrip('/')
-NPM_LATEST = 'https://registry.npmjs.org/@anthropic-ai/claude-code/latest'
+UPSTREAM = 'https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md'
+UPSTREAM_HEAD = 4096  # 只取文件开头：最新版本号总在第一屏，不必每半小时下载整个 1.6 MB
 RAW = f'https://raw.githubusercontent.com/{REPO}/{BRANCH}'
 UA = 'changelog-trigger (SCF timer)'
 
@@ -60,13 +66,16 @@ def ver_key(v):
     return [((0, int(p)) if p.isdigit() else (1, p)) for p in v.strip().lstrip('vV').split('.')]
 
 
+def upstream_latest():
+    """上游官方 CHANGELOG.md 里最新的版本号：文件里第一个 `## x.y.z` 标题。开头没有版本标题时返回 None。
+    用 Range 只请求前 UPSTREAM_HEAD 字节；服务器不理会 Range、回了整个文件时结果相同。"""
+    _, head = http('GET', UPSTREAM, {'Range': f'bytes=0-{UPSTREAM_HEAD - 1}'})
+    m = re.search(r'^## (\d+(?:\.\d+)+)\s*$', head.decode('utf-8', 'ignore'), re.M)
+    return m.group(1) if m else None
+
+
 def gate_decide():
     """门禁：返回 (动作, 原因)，动作为 'update' / 'deploy' / 'skip'。查询失败时放行（fail-open）。"""
-    try:
-        _, raw = http('GET', NPM_LATEST)
-        npm = json.loads(raw)['version']
-    except Exception as e:  # noqa: BLE001 —— 门禁任何失败都放行，由 workflow 内部门禁兜底
-        return 'update', f'gate: npm 查询失败({e})，放行'
     try:
         try:
             _, raw = gh('GET', f'/repos/{REPO}/commits?path=docs/versions&per_page=1')
@@ -83,8 +92,14 @@ def gate_decide():
         docs_ver = m.group(1)
     except Exception as e:  # noqa: BLE001
         return 'update', f'gate: docs 版本解析失败({e})，放行'
-    if ver_key(npm) > ver_key(docs_ver):
-        return 'update', f'gate: npm {npm} > docs {docs_ver}'
+    try:
+        upstream = upstream_latest()
+    except Exception as e:  # noqa: BLE001
+        return 'update', f'gate: 上游 changelog 查询失败({e})，放行'
+    if upstream is None:
+        return 'update', 'gate: 上游 changelog 开头没有版本标题，放行'
+    if ver_key(upstream) > ver_key(docs_ver):
+        return 'update', f'gate: 上游 changelog {upstream} > docs {docs_ver}'
     try:
         _, repo_md = http('GET', f'{RAW}/docs/versions/{docs_ver}.md')
         if '🗓' not in repo_md.decode('utf-8', 'ignore'):
@@ -102,7 +117,7 @@ def gate_decide():
         return 'deploy', f'gate: 线上探测失败({e})，派发部署兜底'
     if site_md != repo_md:
         return 'deploy', f'gate: 线上 {docs_ver} 版本页与仓库不一致，派发部署兜底'
-    return 'skip', f'gate: docs {docs_ver} = npm {npm}，日期齐全且线上已同步，跳过本次'
+    return 'skip', f'gate: docs {docs_ver} = 上游 {upstream}，日期齐全且线上已同步，跳过本次'
 
 
 def enable(workflow):

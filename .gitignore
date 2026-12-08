@@ -1,6 +1,7 @@
 node_modules/
 out/*
 !out/cache.json
+!out/dates.json
 .DS_Store
 *.log
 update.env

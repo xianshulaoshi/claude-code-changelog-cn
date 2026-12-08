@@ -12,11 +12,11 @@ const outDir = values.out || 'out';
 
 const rawMd = fs.readFileSync(path.join(outDir, 'raw', 'CHANGELOG.md'), 'utf8');
 const versions = parseChangelog(rawMd);
-let npmTimes = {};
-try { npmTimes = JSON.parse(fs.readFileSync(path.join(outDir, 'npm-times.json'), 'utf8')); } catch {}
-for (const v of versions) v.date = npmTimes[v.version] || null;
+let releaseDates = {};
+try { releaseDates = JSON.parse(fs.readFileSync(path.join(outDir, 'dates.json'), 'utf8')); } catch {}
+for (const v of versions) v.date = releaseDates[v.version] || null;
 
 const cache = JSON.parse(fs.readFileSync(path.join(outDir, 'cache.json'), 'utf8'));
-const html = renderHtml({ versions, translated: cache, latestNpm: versions[0]?.version, generatedAt: new Date() });
+const html = renderHtml({ versions, translated: cache, generatedAt: new Date() });
 fs.writeFileSync(path.join(outDir, 'index.html'), html);
 console.log(`重建完成: ${versions.length} 个版本 → ${path.join(outDir, 'index.html')} (${(html.length / 1024 / 1024).toFixed(1)} MB)`);

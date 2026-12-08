@@ -14,6 +14,11 @@ on:
   schedule:
     - cron: '13,43 * * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: '跳过新版本检测，强制重新翻译渲染（改了日期来源、模板等需要全量重出页面时用）'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -39,7 +44,8 @@ jobs:
         id: gate
         run: |
           code=0
-          node scripts/check-new.mjs || code=$?
+          # schedule 与云函数的派发不带 inputs，照常检测；只有手动派发且勾选 force 时才跳过
+          if [ "${{ inputs.force }}" != "true" ]; then node scripts/check-new.mjs || code=$?; fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           if [ "$code" = "2" ]; then echo "::error::版本检测失败（数据源不可达？）"; exit 1; fi
 
@@ -49,6 +55,8 @@ jobs:
           ANTHROPIC_BASE_URL: https://open.bigmodel.cn/api/anthropic
           ANTHROPIC_AUTH_TOKEN: ${{ secrets.GLM_API_KEY }}
           CHANGELOG_TRANSLATOR_MODEL: glm-5.3
+          # 新版本的发布日期要查 GitHub API（上游 changelog 的提交历史），带上 token 避开匿名限流
+          GITHUB_TOKEN: ${{ github.token }}
         run: node cli.mjs --all --quiet
 
       - name: 同步到 docs
@@ -63,7 +71,7 @@ jobs:
         run: |
           git config user.name "claude-changelog-bot"
           git config user.email "xianshulaoshi@users.noreply.github.com"
-          git add docs out/cache.json
+          git add docs out/cache.json out/dates.json
           if git diff --cached --quiet; then
             echo "渲染结果无变化，跳过推送"
             exit 0

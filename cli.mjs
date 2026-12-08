@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { fetchChangelog, fetchLatestNpmVersion, fetchNpmTimes, DEFAULT_SOURCES } from './lib/source.mjs';
+import { fetchChangelog, fetchReleaseDates, DEFAULT_SOURCES } from './lib/source.mjs';
 import { parseChangelog, cmpVersion } from './lib/parse.mjs';
 import { resolveLLMConfig, runPool } from './lib/llm.mjs';
 import { translateVersion } from './lib/translate.mjs';
@@ -99,11 +99,12 @@ async function main() {
   const allVersions = parseChangelog(rawMd);
   if (!allVersions.length) throw new Error('changelog 解析结果为空');
 
-  // 各版本 npm 发布时间（日期）
-  const npmTimes = await fetchNpmTimes({ outDir, needVersion: allVersions[0]?.version, log: vlog });
-  const withDate = Object.keys(npmTimes).length;
-  if (withDate) vlog(`已获取 ${withDate} 个版本的 npm 发布时间`);
-  for (const v of allVersions) v.date = npmTimes[v.version] || null;
+  // 各版本发布日期：取自上游 changelog 的提交历史，已知日期缓存在 out/dates.json（随仓库提交）
+  // 发布日期没取到属于要让人看见的异常，不用 vlog（--quiet 会把它吞掉）
+  const releaseDates = await fetchReleaseDates({ versions: allVersions, outDir, log: (m) => log(c.yellow(m)) });
+  const withDate = allVersions.filter((v) => releaseDates[v.version]).length;
+  vlog(`已取得 ${withDate} / ${allVersions.length} 个版本的发布日期`);
+  for (const v of allVersions) v.date = releaseDates[v.version] || null;
   vlog(`解析到 ${allVersions.length} 个版本，最新为 ${c.cyan(allVersions[0].version)}`);
 
   // 3. 选择版本范围
@@ -141,8 +142,6 @@ async function main() {
   }
 
   // 6. 渲染输出：每版本一个 md（versions/<v>.md）+ 网页版
-  const latestNpm = await fetchLatestNpmVersion();
-  if (latestNpm) vlog(`npm 最新版本: ${c.cyan(latestNpm)}`);
   if (values.stdout) {
     const pages = selected.map((v) => renderVersionPage(v, cache[v.version]));
     process.stdout.write(pages.join('\n\n---\n\n') + '\n');
@@ -157,7 +156,7 @@ async function main() {
     vlog(`已写入 ${c.green(String(selected.length))} 个版本文件到 ${c.cyan(path.relative(process.cwd(), verDir) || verDir)}/`);
     if (!values['no-html']) {
       const htmlFile = path.join(outDir, 'index.html');
-      fs.writeFileSync(htmlFile, renderHtml({ versions: selected, translated: cache, latestNpm, generatedAt: new Date(), source }));
+      fs.writeFileSync(htmlFile, renderHtml({ versions: selected, translated: cache, generatedAt: new Date(), source }));
       vlog(`已写入 ${c.cyan(path.relative(process.cwd(), htmlFile) || htmlFile)}（双击或在浏览器打开查看）`);
     }
   }

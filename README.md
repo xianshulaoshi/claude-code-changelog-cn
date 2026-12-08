@@ -110,7 +110,7 @@ node cli.mjs --model glm-4.7
 
 ## 自动更新（新版本 → 翻译 → 发布，全自动）
 
-翻译缓存 `out/cache.json` 随仓库提交：增量更新时**只对新版本调用 LLM**，历史 440+ 版本零成本复用。门禁脚本 `scripts/check-new.mjs` 对比「上游 changelog / npm / 本地 docs」，有新版本、或最新版本缺发布日期时才触发更新。
+翻译缓存 `out/cache.json` 随仓库提交：增量更新时**只对新版本调用 LLM**，历史 440+ 版本零成本复用。门禁脚本 `scripts/check-new.mjs` 对比上游 changelog 与本地 docs：上游出现了 `docs/versions` 里还没有的版本、或最新版本缺发布日期时才触发更新。改了日期来源、模板之类需要全量重新出页面时，手动跳过检测跑一次：`gh workflow run update.yml -f force=true`（渲染结果没有变化就不会产生提交）。
 
 ### 方案 A：SCF 定时触发 + GitHub Actions 执行（推荐，零服务器常驻）
 
@@ -120,12 +120,12 @@ node cli.mjs --model glm-4.7
 
 云函数真实代码在 [`scf-trigger/`](scf-trigger/)（`index.py` + `deploy.sh`，部署模式同 `pv-counter/`），每次执行三步：
 
-1. **门禁**（`GATE=0` 可关）：对比 npm 最新版、仓库 `docs` 与线上站点，判定本次做什么——
-   - npm 有新版本、或缺发布日期 → 触发 `update.yml`（重新翻译）；
+1. **门禁**（`GATE=0` 可关）：对比上游官方 changelog、仓库 `docs` 与线上站点，判定本次做什么——
+   - 上游 changelog 有 docs 里还没有的版本、或缺发布日期 → 触发 `update.yml`（重新翻译）；
    - 仓库已最新，但线上站点的最新版本页缺失、或与仓库内容不一致 → 只触发 `deploy.yml`（补部署，见下）；
    - 仓库与线上都已是最新 → 零成本跳过（省 ~95% 无效 runner 启动）。
 
-   任一查询失败一律放行触发（fail-open，宁多跑不漏更新）。
+   任一查询失败一律放行触发（fail-open，宁多跑不漏更新）。**「有没有新版本」只认上游 changelog**——和 `check-new.mjs`、站点正文、发布日期是同一个源，整条链路不依赖 npm。原先只看 npm `latest` 是不行的：官方分阶段发版，新版本先挂在 npm `next` 标签上，CHANGELOG.md 更新之后 npm `latest` 可能晚几小时才跟上（2026-12-07 的 v2.1.339 就晚了 5 小时以上），那段时间门禁一直判 skip，站点只能干等间隔十几小时的 GitHub schedule。读上游 changelog 的最新版本号时用 Range 只取文件开头 4 KB，读到第一个 `## x.y.z` 标题为止。
 2. **自愈 enable**：幂等 `PUT /repos/.../actions/workflows/<目标 workflow>/enable`——防 GitHub 对 60 天无仓库活动的 workflow 整体自动禁用（含 `workflow_dispatch`），导致 dispatch 403。
 3. **dispatch**：`POST .../dispatches`（`ref=main`），非 204 主动抛错，配合云监控告警即可发现断链。
 
@@ -134,7 +134,7 @@ node cli.mjs --model glm-4.7
 - **就地重试**：`deploy.yml` 的部署步骤最多尝试 3 次、间隔 30s，某次成功后其余尝试跳过，全部失败才让 job 失败。
 - **定时补派发**：云函数门禁发现线上没跟上，就直接派发 `deploy.yml`（重复部署幂等）。探测方式是比对线上 `/versions/<最新版本>.md` 与仓库同名文件是否逐字节一致。**只覆盖最新版本页**——只改了 `index.html`、版本文件没变的提交（如手动改样式）不在兜底范围内，这类提交请留意 push 触发的那次部署是否成功。
 
-**自测**：改过门禁或 `deploy.yml` 的重试编排后跑一遍——在仓库根目录执行 `python3 -B -m unittest discover -s scf-trigger -p 'test_*.py'`。`scf-trigger/test_index.py` 覆盖门禁三态、fail-open、派发目标与真实请求形态，只用标准库；`scf-trigger/test_deploy_workflow.py` 读取 `deploy.yml` 的真实结构，对每次部署尝试的所有结果组合求值其中的条件表达式，另需 `pip3 install pyyaml`。两者都不发真实网络请求，也不会派发任何 workflow。
+**自测**：改过门禁或 `deploy.yml` 的重试编排后跑一遍——在仓库根目录执行 `python3 -B -m unittest discover -s scf-trigger -p 'test_*.py'`。`scf-trigger/test_index.py` 覆盖门禁三态、fail-open、派发目标与真实请求形态，只用标准库；`scf-trigger/test_deploy_workflow.py` 读取 `deploy.yml` 的真实结构，对每次部署尝试的所有结果组合求值其中的条件表达式，另需 `pip3 install pyyaml`。两者都不发真实网络请求，也不会派发任何 workflow。发布日期的解析（`lib/source.mjs` 的 `fetchReleaseDates`）另有一组单测，同样不联网：`npm test`（即 `node --test`，用例在 `lib/source.test.mjs`）。
 
 部署（需 [tccli](https://cloud.tencent.com/document/product/440/34065)，`TX_*` 建议用仅授权 SCF 的子账号密钥）：
 
@@ -153,7 +153,7 @@ GH_PAT=github_pat_xxx TX_SID=xxx TX_SKEY=yyy ./deploy.sh    # 首次创建 / 轮
 | 触发器 | 定时触发 `every-30min`（每半小时，北京时间 :00/:30） |
 | 环境变量 | `GH_PAT` = GitHub 细粒度 PAT（本仓库 Actions 读写 +（建议）Contents 只读）；`REPO` / `WORKFLOW` / `BRANCH` / `GATE` / `DEPLOY_WORKFLOW` / `SITE` 可选，默认见 `index.py` 头注 |
 
-一次性配置：① 仓库 **Settings → Secrets → Actions** 添加 `GLM_API_KEY`（智谱 API Key）；② GitHub 建细粒度 PAT（仅本仓库、Actions 读写，建议再勾 Contents:只读——npm 门禁靠它比对 docs 版本，缺了门禁退化为每次必触发；有效期创建时自选——预设 7/30/60/90 天，可自定义最长 366 天，个人仓库可不设过期，本文按 90 天示例，到期 regenerate 后更新云函数环境变量）；③ 部署云函数（上节一条命令）。如需换模型/网关，改 workflow 里的环境变量即可。方案 A **不使用** `update.env`——密钥存于 GitHub Secret（只写不可读）与云函数环境变量；注意后者是**明文存储**：控制台「函数配置」和 `GetFunction` 接口都能直接看到 `GH_PAT`，别给他人开这台函数的查看权限，PAT 务必保持最小授权。
+一次性配置：① 仓库 **Settings → Secrets → Actions** 添加 `GLM_API_KEY`（智谱 API Key）；② GitHub 建细粒度 PAT（仅本仓库、Actions 读写，建议再勾 Contents:只读——门禁靠它比对 docs 版本，缺了门禁退化为每次必触发；有效期创建时自选——预设 7/30/60/90 天，可自定义最长 366 天，个人仓库可不设过期，本文按 90 天示例，到期 regenerate 后更新云函数环境变量）；③ 部署云函数（上节一条命令）。如需换模型/网关，改 workflow 里的环境变量即可。方案 A **不使用** `update.env`——密钥存于 GitHub Secret（只写不可读）与云函数环境变量；注意后者是**明文存储**：控制台「函数配置」和 `GetFunction` 接口都能直接看到 `GH_PAT`，别给他人开这台函数的查看权限，PAT 务必保持最小授权。
 
 **失效可见性（重要）**：本链路唯一的告警源就是云函数自身——PAT 到期、账号欠费、触发器误删时，每次 dispatch 得到 401/403 却不留痕（不产生 GitHub run、不发通知）。两个低成本兜底：给函数配**云监控告警**（SCF 控制台 → 告警配置，对「调用错误」告警；`index.py` 对非 204 会主动抛错）；站点页眉的「生成于 <时间>」就是肉眼 canary，几天不动即链路已断。部署环节是例外，它失败得并不安静：`deploy.yml` 三次重试都没过时，云函数每半小时会补派发一次，Actions 页上就会持续出现红色的 `deploy.yml`（事件 `workflow_dispatch`）运行记录，线上恢复后自动消失。
 
@@ -200,7 +200,7 @@ GitHub raw / jsDelivr 抓取 CHANGELOG.md（多源容错 + 本地缓存兜底）
 ```
 
 - 亮点提炼基于该版本**全部英文原文**（信息最全），翻译与提炼互不影响。
-- 各版本**发布时间**取自 npm registry 的 `time` 字段（`@anthropic-ai/claude-code` 发布时间戳，UTC 日期），本地缓存 24 小时；极少数未发布到 npm 的内测版本不带日期。
+- 各版本**发布时间**取自上游 changelog 的提交历史。CHANGELOG.md 本身不带日期，一个版本的发布日期就是最后一次把 `## x.y.z` 加进文件的那次提交的 author 日期（UTC 日），与官方文档页显示的日期一致（2026-12-08 用全部 454 个版本核对过）。已知日期随仓库提交在 `out/dates.json`，历史 450+ 版本零成本复用，只为还没有日期的版本查 GitHub API（新版本通常 1～3 次请求；设了 `GITHUB_TOKEN` / `GH_TOKEN` 就带上，避开匿名限流）。查询失败时新版本先不带日期，下次运行自动补上。不取 npm 的发布时间：它比 changelog 早几小时，跨过 UTC 零点日期就偏一天，个别版本还根本没发到 npm。
 - **明细归类**为纯规则实现（`lib/categorize.mjs`）：按英文原文的动词前缀（Added/Improved/Changed/Fixed…，自动剥离 `VSCode:`、`[VSCode]` 等作用域前缀）归类，再 1:1 映射回中文条目——无需 LLM、全量版本即时生效，未命中规则的约 2% 落入「📌 其他」。
 - 翻译失败的单个版本会在输出中保留英文原文并标记，不影响其他版本。
 - 网络请求优先用 Node 内置 fetch，失败自动退回 curl（自动遵循代理环境变量）。

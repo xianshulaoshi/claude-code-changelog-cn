@@ -54,7 +54,7 @@ rm -rf docs/versions
 cp -R out/versions docs/versions
 
 # 5. 提交推送
-git add docs out/cache.json
+git add docs out/cache.json out/dates.json
 if git diff --cached --quiet; then echo "[update] 渲染结果无变化，跳过提交"; exit 0; fi
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "[update] dry-run：有变更待提交，但不推送。预览："
