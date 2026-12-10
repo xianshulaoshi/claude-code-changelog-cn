@@ -1,6 +1,6 @@
 # claude-code-changelog — Claude Code 更新日志中文版生成器
 
-**🌐 在线预览：<https://xianshulaoshi.github.io/claude-code-changelog-cn/>**（GitHub Pages 自动发布，含最近若干版本）
+**🌐 在线预览：[Claude Code 更新日志中文版在线查看](https://xianshulaoshi.github.io/claude-code-changelog-cn/)**（GitHub Pages 自动发布，每半小时追新，覆盖全部 450+ 历史版本与 AI 亮点总结）
 
 自动抓取 Claude Code 官方 Changelog，用 LLM 翻译成中文，并在**每个版本最上方**提炼「✨ 本版亮点」（🚀 新功能 / 🔧 改进 / 🐛 关键修复），下方保留该版本**全部更新明细**的中文翻译，并按类别归组（🚀 新功能 / 🔧 改进 / 🔄 变更 / 🐛 修复，组内保持官方原顺序）。
 
@@ -104,9 +104,13 @@ node cli.mjs --model glm-4.7
 
 仓库：<https://github.com/xianshulaoshi/claude-code-changelog-cn>
 
-- `docs/` 保存首页和每个版本的 Markdown。`.github/workflows/deploy.yml` 从这些文件生成发布目录 `out/site/`。首页和 `versions/<版本号>.html` 共用更新日志界面，独立地址会直接打开对应版本。原 `archive.html` 地址会返回首页，新版本随发布加入 sitemap。
-- 本地可用 `node scripts/build-pages.mjs` 生成发布制品，输出目录需是尚未创建的目录。也可将另一个输出路径作为第一个参数传入。
-- 上线后，在 Google Search Console 添加并验证站点的 URL 前缀属性 `https://xianshulaoshi.github.io/claude-code-changelog-cn/`，然后在站点地图报告提交 `sitemap.xml`。同一文件也可提交至 Bing Webmaster Tools。
+- `docs/` 保存离线单文件网页和每个版本的 Markdown。`.github/workflows/deploy.yml` 运行 `scripts/build-pages.mjs` 生成轻量化发布目录 `out/site/`：
+  - 首页（`index.html`）仅输出最新版本与近期 12 版亮点速览（体积从 5 MB 降至 < 100 KB），配合 `versions-index.json` / `search-index.json` 实现按需跨版本检索，并兼容旧版 `#版本号` 书签自动跳转；
+  - 独立版本页（`versions/<版本号>.html`）拥有独立 `<h1>`、含核心亮点的 `<title>` / `<meta description>`、默认展开的完整更新明细、语义化 `rel="prev/next"` 导航与 `TechArticle` + `BreadcrumbList` 结构化数据；
+  - 自动派生完整历史归档页（`archive.html`）、月度更新汇总页（`monthly/YYYY-MM.html`）、热门功能专题页（`topics/mcp.html`、`vscode.html`、`hooks-skills.html`、`sandbox.html`、`auto-mode.html`、`performance.html`）；
+  - 自动生成含 `<lastmod>` 的 `sitemap.xml`、`robots.txt`、RSS 订阅（`feed.xml`），并在部署成功后通过 `scripts/notify-indexnow.mjs` 自动向 IndexNow（Bing / Yandex）推送最新 URL。
+- 本地可用 `node scripts/build-pages.mjs [输出目录]` 生成发布制品（默认 `out/site`）。
+- 上线后，在 Google Search Console 和 Bing Webmaster Tools 提交 `sitemap.xml`，即可持续索引最新版本与专题/月度汇总页。
 
 ## 自动更新（新版本 → 翻译 → 发布，全自动）
 

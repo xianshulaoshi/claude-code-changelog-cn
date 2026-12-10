@@ -3,7 +3,7 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'scripts/build-pages.mjs', 'lib/render-html.mjs', 'lib/render.mjs', 'lib/categorize.mjs', 'lib/parse.mjs', '.github/workflows/deploy.yml']
+    paths: ['docs/**', 'scripts/build-pages.mjs', 'scripts/notify-indexnow.mjs', 'lib/render-html.mjs', 'lib/render.mjs', 'lib/categorize.mjs', 'lib/parse.mjs', '.github/workflows/deploy.yml']
   workflow_dispatch:
   # update.yml 用 GITHUB_TOKEN 推送，按 GitHub 防递归规则不会触发 push 事件，
   # 因此在其运行结束后通过 workflow_run 链式触发部署（官方推荐的接力方案）
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: 生成版本页面和 sitemap
+      - name: 生成站点页面、sitemap、RSS 与 SEO 产物
         run: node scripts/build-pages.mjs
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -89,3 +89,6 @@ jobs:
       - name: 部署结果
         if: steps.deploy_1.outcome != 'success' && steps.deploy_2.outcome != 'success' && steps.deploy_3.outcome != 'success'
         run: echo "::error::Pages 部署连续 3 次失败"; exit 1
+      - name: 推送最新 URL 到 IndexNow（Bing / Yandex）
+        continue-on-error: true
+        run: node scripts/notify-indexnow.mjs out/site/indexnow-urls.json
