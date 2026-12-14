@@ -3,8 +3,85 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { range } from './compare.mjs';
+import { createTopics } from './topics.mjs';
+import { buildVersionTitle, buildVersionDescription } from './seo.mjs';
 import { renderHtml } from '../lib/render-html.mjs';
 import { buildSite, INDEXNOW_KEY, SITE_URL } from './build-pages.mjs';
+
+function checkPages(dir, sitemap) {
+  const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
+  const titles = new Set(), descriptions = new Set(), anchors = new Set(), links = new Map();
+  const topicRows = new Map();
+  for (const url of urls) {
+    assert.ok(url.startsWith(SITE_URL.href));
+    const file = url.slice(SITE_URL.href.length) || 'index.html';
+    const html = fs.readFileSync(path.join(dir, file), 'utf8');
+    const title = html.match(/<title>([^<]+)<\/title>/)?.[1];
+    const desc = html.match(/<meta name="description" content="([^"]+)"/)?.[1];
+    assert.ok(title && desc, file);
+    assert.doesNotMatch(title, /…/, file);
+    assert.doesNotMatch(desc, /…$/, file);
+    titles.add(title);
+    descriptions.add(desc);
+    assert.equal(html.match(/<link rel="canonical" href="([^"]+)"/)?.[1], url, file);
+    assert.equal(html.match(/<h1>/g)?.length, 1, file);
+    assert.ok(html.includes(`property="og:image" content="${SITE_URL}share.png"`));
+    assert.match(html, /name="twitter:card" content="summary_large_image"/);
+    JSON.parse(html.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
+    const paths = [...html.matchAll(/<a\b[^>]*\shref="([^"]+)"/g)].map(m => new URL(m[1], url).href);
+    links.set(url, paths.filter(u => u.startsWith(SITE_URL.href) && !u.endsWith('/feed.xml')));
+    if (file.startsWith('topics/')) {
+      for (const m of html.matchAll(/id="(v[\d.]+)"/g)) anchors.add(url + '#' + m[1]);
+      const slug = file.match(/topics\/(.*?)(?:-\d{4}|-undated)?\.html$/)[1];
+      topicRows.set(slug, (topicRows.get(slug) || 0) + (html.match(/<li>/g) || []).length);
+      if (file === 'topics/commands.html') assert.match(html, /\/simplify 后来叫什么/);
+      if (file === 'topics/hooks-skills.html') assert.match(html, /Hooks 何时正式发布/);
+    }
+  }
+  assert.equal(titles.size, urls.length);
+  assert.equal(descriptions.size, urls.length);
+  const reachable = new Set([SITE_URL.href]);
+  for (const url of reachable) {
+    for (const dest of links.get(url)) {
+      const [target, fragment] = dest.split('#');
+      assert.ok(links.has(target), `${url} → ${target} 未出现在 sitemap 中`);
+      if (fragment && target.includes('/topics/')) assert.ok(anchors.has(dest), dest);
+      reachable.add(target);
+    }
+  }
+  assert.equal(reachable.size, urls.length);
+  const index = JSON.parse(fs.readFileSync(path.join(dir, 'search-index.json'), 'utf8'));
+  const topics = createTopics(Object.entries(index).map(([version, entries]) => ({ version, entries })));
+  for (const { topic, byVersion } of topics) {
+    const expected = [...byVersion.values()].reduce((sum, v) => sum + v.count, 0);
+    assert.equal(topicRows.get(topic.slug), expected, topic.slug + ' 的明细不可截断');
+  }
+}
+
+test('中文匹配、命令更名和未知日期', () => {
+  const entries = ['子代理的消息框', '自动模式已更新', '后台任务运行', '上下文压缩优化', '将 `/old` 更名为 `/new`'];
+  const topics = createTopics([{ version: '1.0.0', entries }]);
+  const matches = name => topics.find(t => t.topic.slug === name).pages[0].items[0].entries;
+  assert.deepEqual(matches('auto-mode'), entries.slice(0, 3));
+  assert.deepEqual(matches('performance'), [entries[3]]);
+  assert.deepEqual(matches('commands'), [entries[4]]);
+});
+
+test('元数据不截断配置键，区间统计排除起点并包含目标版', () => {
+  const r = { version: '2.1.147', total: 1, groups: [], highlights: [], entries: ['更新'] };
+  assert.match(buildVersionTitle(r), /\/simplify 更名为 \/code-review/);
+  const long = { ...r, version: '99.1.1', entries: ['新增 very.long.' + 'token'.repeat(45)] };
+  assert.doesNotMatch(buildVersionTitle(long), /…|very\.long/);
+  assert.doesNotMatch(buildVersionDescription(long), /…|very\.long/);
+  const rows = ['2.1.10', '2.1.7', '2.1.2'].map(version => ({ version, total: 7, counts: [['改进', 7]] }));
+  const diff = range(rows, '2.1.2', '2.1.10');
+  assert.deepEqual(diff.changes, rows.slice(0, 2));
+  assert.match(diff.text, /改进 14 条/);
+  assert.equal(range(rows, '2.1.10', '2.1.2'), null);
+  assert.equal(range(rows, '2.1.10', '2.1.10'), null);
+  assert.equal(range(rows, '2.1.1', '2.1.7'), null);
+});
 
 test('buildSite 生成轻量化首页、SEO 独立版本页与完整索引产物', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccch-site-test-'));
@@ -62,20 +139,36 @@ test('buildSite 生成轻量化首页、SEO 独立版本页与完整索引产物
     const mcpHtml = fs.readFileSync(path.join(outDir, 'topics', 'mcp.html'), 'utf8');
     assert.match(mcpHtml, /<h1>Claude Code MCP/);
 
-    // 4. robots.txt / sitemap.xml / feed.xml / IndexNow / SCF 探活兼容性
-    const robots = fs.readFileSync(path.join(outDir, 'robots.txt'), 'utf8');
-    assert.match(robots, /Sitemap: https:\/\/xianshulaoshi\.github\.io\/claude-code-changelog-cn\/sitemap\.xml/);
-    assert.match(robots, /Disallow: .*\/versions\/\*\.md/);
-    assert.match(robots, /Disallow: \/\*\?q=/);
-
+    // 4. 目录下的 robots 不控制这个项目，直接提交 sitemap。
+    assert.ok(!fs.existsSync(path.join(outDir, 'robots.txt')));
+    assert.ok(fs.existsSync(path.join(outDir, 'share.png')));
     const sitemap = fs.readFileSync(path.join(outDir, 'sitemap.xml'), 'utf8');
     const urlCount = (sitemap.match(/<url>/g) || []).length;
     const lastmodCount = (sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length;
-    assert.equal(urlCount, lastmodCount, 'sitemap 中每个 URL 都应有合法 lastmod');
+    assert.equal(urlCount, result.sitemapCount);
+    assert.equal((sitemap.match(/<lastmod>/g) || []).length, lastmodCount);
+    assert.ok(lastmodCount === 0 || lastmodCount === urlCount);
+    assert.match(sitemap, /compare\.html<\/loc>/);
+    assert.match(sitemap, /topics\/windows\.html<\/loc>/);
+    assert.match(sitemap, /topics\/commands\.html<\/loc>/);
+    assert.match(sitemap, /topics\/mcp-2025\.html<\/loc>/);
+    assert.match(verLdMatch[1], /"isBasedOn"/);
+    const article = verLd['@graph'].find(n => n['@type'] === 'TechArticle');
+    assert.equal(article.author, undefined);
+    assert.equal(article.datePublished, undefined);
+    assert.equal(article.isBasedOn.author.name, 'Anthropic');
+    assert.match(latestHtml, /aria-label="相关更新"/);
+    assert.match(latestHtml, /href="\.\.\/monthly\//);
+    checkPages(outDir, sitemap);
+
     assert.match(sitemap, /archive\.html<\/loc>/);
     assert.match(sitemap, /topics\/mcp\.html<\/loc>/);
     assert.match(sitemap, /monthly\/\d{4}-\d{2}\.html<\/loc>/);
     assert.doesNotMatch(sitemap, /\.md<\/loc>/, 'sitemap 不应收录 .md 源文件');
+    const sections = fs.readFileSync(path.join(outDir, 'sitemap-sections.xml'), 'utf8');
+    assert.match(sections, /archive\.html<\/loc>/);
+    assert.doesNotMatch(sections, /\/versions\//);
+    assert.equal((sections.match(/<url>/g) || []).length, result.monthlyCount + result.topicPageCount + 3);
 
     const feed = fs.readFileSync(path.join(outDir, 'feed.xml'), 'utf8');
     assert.match(feed, /<rss version="2\.0"/);

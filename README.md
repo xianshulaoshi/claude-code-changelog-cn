@@ -2,6 +2,8 @@
 
 **🌐 在线预览：[Claude Code 更新日志中文版在线查看](https://xianshulaoshi.github.io/claude-code-changelog-cn/)**（GitHub Pages 自动发布，每半小时追新，覆盖全部 450+ 历史版本与 AI 亮点总结）
 
+[版本对比](https://xianshulaoshi.github.io/claude-code-changelog-cn/compare.html) · [全部版本归档](https://xianshulaoshi.github.io/claude-code-changelog-cn/archive.html) · [MCP 时间线](https://xianshulaoshi.github.io/claude-code-changelog-cn/topics/mcp.html) · [命令变更](https://xianshulaoshi.github.io/claude-code-changelog-cn/topics/commands.html) · [Windows 修复](https://xianshulaoshi.github.io/claude-code-changelog-cn/topics/windows.html)
+
 自动抓取 Claude Code 官方 Changelog，用 LLM 翻译成中文，并在**每个版本最上方**提炼「✨ 本版亮点」（🚀 新功能 / 🔧 改进 / 🐛 关键修复），下方保留该版本**全部更新明细**的中文翻译，并按类别归组（🚀 新功能 / 🔧 改进 / 🔄 变更 / 🐛 修复，组内保持官方原顺序）。
 
 零依赖，仅需 Node.js ≥ 18 和一个 Anthropic 兼容的 LLM API。
@@ -105,12 +107,14 @@ node cli.mjs --model glm-4.7
 仓库：<https://github.com/xianshulaoshi/claude-code-changelog-cn>
 
 - `docs/` 保存离线单文件网页和每个版本的 Markdown。`.github/workflows/deploy.yml` 运行 `scripts/build-pages.mjs` 生成轻量化发布目录 `out/site/`：
-  - 首页（`index.html`）仅输出最新版本与近期 12 版亮点速览（体积从 5 MB 降至 < 100 KB），配合 `versions-index.json` / `search-index.json` 实现按需跨版本检索，并兼容旧版 `#版本号` 书签自动跳转；
+  - 首页（`index.html`）仅输出最新版本与近期 12 版亮点速览，配合 `versions-index.json` / `search-index.json` 实现按需跨版本检索，并兼容旧版 `#版本号` 书签自动跳转。
   - 独立版本页（`versions/<版本号>.html`）拥有独立 `<h1>`、含核心亮点的 `<title>` / `<meta description>`、默认展开的完整更新明细、语义化 `rel="prev/next"` 导航与 `TechArticle` + `BreadcrumbList` 结构化数据；
-  - 自动派生完整历史归档页（`archive.html`）、月度更新汇总页（`monthly/YYYY-MM.html`）、热门功能专题页（`topics/mcp.html`、`vscode.html`、`hooks-skills.html`、`sandbox.html`、`auto-mode.html`、`performance.html`）；
-  - 自动生成含 `<lastmod>` 的 `sitemap.xml`、`robots.txt`、RSS 订阅（`feed.xml`），并在部署成功后通过 `scripts/notify-indexnow.mjs` 自动向 IndexNow（Bing / Yandex）推送最新 URL。
+  - 版本对比（`compare.html`）支持分享版本区间。月度页汇总分类与相关专题。专题按年份分开，最新年份保留原网址，往年使用 `topics/<slug>-YYYY.html`，全部匹配明细均写入静态 HTML。专题规则与精选节点位于 `scripts/topics.mjs`。
+  - 版本发布时间来自上游日志。页面 `dateModified` 与站点地图 `lastmod` 使用中文 Markdown 和页面模板的 Git 修改日期，缺少完整历史时省略。`scripts/seo.mjs` 提供标题、摘要及日期逻辑。
+  - 自动生成全站地图（`sitemap.xml`）、入口页地图（`sitemap-sections.xml`，用于单独观察归档和专题等页面的发现情况）和 RSS（`feed.xml`），部署后通过 `scripts/notify-indexnow.mjs` 向 IndexNow 推送最新 URL。
 - 本地可用 `node scripts/build-pages.mjs [输出目录]` 生成发布制品（默认 `out/site`）。
-- 上线后，在 Google Search Console 和 Bing Webmaster Tools 提交 `sitemap.xml`，即可持续索引最新版本与专题/月度汇总页。
+- 上线后，在对应项目的 Google Search Console 和 Bing Webmaster Tools 提交 [sitemap.xml](https://xianshulaoshi.github.io/claude-code-changelog-cn/sitemap.xml)。检查读取状态、发现数量和网页索引记录。提交不保证收录。
+- 站点位于项目子目录，爬虫只认主机根路径 `/robots.txt`。本项目不在子目录生成无效规则。若可管理根站，将 `Sitemap: https://xianshulaoshi.github.io/claude-code-changelog-cn/sitemap.xml` 合并到根站配置。现有 Markdown 供云函数探活，站内链接与站点地图只指向 HTML，搜索参数页沿用干净 URL 的 canonical。
 
 ## 自动更新（新版本 → 翻译 → 发布，全自动）
 

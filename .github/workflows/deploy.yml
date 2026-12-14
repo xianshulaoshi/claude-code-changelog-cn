@@ -3,7 +3,7 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['docs/**', 'scripts/build-pages.mjs', 'scripts/notify-indexnow.mjs', 'lib/render-html.mjs', 'lib/render.mjs', 'lib/categorize.mjs', 'lib/parse.mjs', '.github/workflows/deploy.yml']
+    paths: ['docs/**', 'scripts/build-pages.mjs', 'scripts/seo.mjs', 'scripts/topics.mjs', 'scripts/compare.mjs', 'scripts/notify-indexnow.mjs', 'lib/render-html.mjs', 'lib/render.mjs', 'lib/categorize.mjs', 'lib/parse.mjs', '.github/workflows/deploy.yml']
   workflow_dispatch:
   # update.yml 用 GITHUB_TOKEN 推送，按 GitHub 防递归规则不会触发 push 事件，
   # 因此在其运行结束后通过 workflow_run 链式触发部署（官方推荐的接力方案）
@@ -56,10 +56,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main # 同上：显式取 main tip，避免部署 update 运行前的旧内容
+          fetch-depth: 0 # sitemap 使用各版本中文内容及页面模板的 Git 修改日期
       - uses: actions/configure-pages@v5
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: 检查站点结构和 SEO 输出
+        run: node --test scripts/build-pages.test.mjs
       - name: 生成站点页面、sitemap、RSS 与 SEO 产物
         run: node scripts/build-pages.mjs
       - uses: actions/upload-pages-artifact@v3
