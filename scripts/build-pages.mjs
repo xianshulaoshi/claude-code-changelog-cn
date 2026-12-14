@@ -237,7 +237,7 @@ export function buildSite({ docsDir = 'docs', output = 'out/site' } = {}) {
 
   // 1. 轻量化首页（仅渲染最新版本卡片 + 近期 12 版亮点速览，不再内嵌 450+ 隐藏版本）
   const homeDesc = `Claude Code 更新日志中文版（Changelog）最新收录 v${latest.version}${latest.date ? '（' + latest.date + '）' : ''}，覆盖 ${data.length} 个版本。按版本对比升级变化，查阅中文明细、功能时间线、月度汇总和官方英文原文。`;
-  fs.writeFileSync(path.join(output, 'index.html'), renderViewer({
+  const home = {
     ...viewer,
     quickLinks: homeQuickLinks,
     timeline: timeline(latestMonth, './', data.slice(0, Math.max(13, monthsMap.get(latestMonth)?.length || 0))),
@@ -269,7 +269,7 @@ export function buildSite({ docsDir = 'docs', output = 'out/site' } = {}) {
         },
       ],
     }),
-  }));
+  };
 
   // 2. 独立版本页（versions/<ver>.html）：独立 H1、默认展开明细、结构化数据、语义 prev/next
   for (const [activeIndex, release] of data.entries()) {
@@ -285,7 +285,7 @@ export function buildSite({ docsDir = 'docs', output = 'out/site' } = {}) {
       ...(next ? [{ href: `../compare.html#${next.version}..${release.version}`, label: '与上一版对比' }] : []),
     ];
 
-    fs.writeFileSync(path.join(output, file), renderViewer({
+    const versionPage = {
       ...viewer,
       activeIndex,
       relatedLinks,
@@ -324,8 +324,12 @@ export function buildSite({ docsDir = 'docs', output = 'out/site' } = {}) {
           ]),
         ],
       }),
-    }));
+    };
+    fs.writeFileSync(path.join(output, file), renderViewer(versionPage));
+    // 首页已有最新版正文。只附带切换到独立页需要的标题、链接和页面元数据。
+    if (!activeIndex) home.latestView = renderViewer({ ...versionPage, fragment: true });
   }
+  fs.writeFileSync(path.join(output, 'index.html'), renderViewer(home));
 
   // 3. 完整版本归档页（archive.html）：替代原 meta refresh 重定向，作为全站 450+ 版本 2-click 索引枢纽
   const archiveQuickLinks = [

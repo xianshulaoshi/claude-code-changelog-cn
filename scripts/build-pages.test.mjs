@@ -99,6 +99,7 @@ test('buildSite 生成轻量化首页、SEO 独立版本页与完整索引产物
     for (const asset of ['site.css', 'site.js', 'waves.js', 'ice.webp', 'ember.webp']) {
       assert.ok(fs.statSync(path.join(outDir, 'assets', asset)).size > 0, asset);
     }
+    assert.match(homeHtml, /assets\/site\.js\?v=[a-f0-9]{12}/);
     assert.match(homeHtml, /class="timeline"/);
     assert.match(homeHtml, /data-view="topics"/);
     assert.match(homeHtml, /id="finder"/);
@@ -131,6 +132,13 @@ test('buildSite 生成轻量化首页、SEO 独立版本页与完整索引产物
     const versionsIndex = JSON.parse(fs.readFileSync(path.join(outDir, 'versions-index.json'), 'utf8'));
     assert.equal(versionsIndex.length, result.versionsCount);
     const latestVer = versionsIndex[0][0];
+    // 最新版可直接打开，首页中只保存一份完整明细。
+    const homeData = JSON.parse(homeHtml.match(/<script id="page-data" type="application\/json">([^<]+)<\/script>/)[1]);
+    assert.ok(homeData.latestView.includes(`data-version="${latestVer}"`));
+    assert.match(homeData.latestView, /<template data-content><\/template>/);
+    assert.doesNotMatch(homeData.latestView, /class="entries"/);
+    assert.match(homeData.latestView, /aria-label="相关更新"/);
+    assert.ok(homeData.latestView.includes(`href="${SITE_URL}versions/${latestVer}.html"`));
     const latestHtml = fs.readFileSync(path.join(outDir, 'versions', `${latestVer}.html`), 'utf8');
     assert.equal((latestHtml.match(/<h1[\s>]/g) || []).length, 1, '版本页应且仅有一个 h1');
     assert.match(latestHtml, new RegExp(`<h1>Claude Code <span class="ver-mono">v${latestVer.replaceAll('.', '\\.')}</span> 更新日志</h1>`));
