@@ -8,6 +8,7 @@ import {
   esc,
   escAttr,
   fmtText,
+  renderTimeline,
   ghSrcUrl,
   renderCollectionPage,
   renderViewer,
@@ -87,7 +88,7 @@ function breadcrumbJsonLd(items) {
   };
 }
 
-function readRelease(versionsDir, file) {
+function readRelease(versionsDir, file, offline) {
   const version = file.slice(0, -3);
   // docs/versions 由 lib/render.mjs 生成，类别已按上游英文原文分好。
   const [, summary, ...blocks] = fs.readFileSync(path.join(versionsDir, file), 'utf8').trimEnd().split(/\r?\n\r?\n/);
@@ -111,7 +112,7 @@ function readRelease(versionsDir, file) {
   }
   const entries = groups.flatMap((group) => group.entries);
   const translated = entries.length > 0 && !blocks.some((block) => block.startsWith('**📋 更新明细**') && block.includes('未翻译'));
-  const unique = highlights.filter(h => !entries.some(e => stripMd(e) === stripMd(h.text)));
+  const unique = offline ? highlights : highlights.filter(h => !entries.some(e => stripMd(e) === stripMd(h.text)));
   return { version, date, entries, groups, highlights: unique, translated, total: entries.length };
 }
 
@@ -128,14 +129,6 @@ function groupByMonth(data) {
 function formatMonthLabel(ym) {
   const [y, m] = ym.split('-');
   return `${y} 年 ${Number(m)} 月`;
-}
-
-function renderHighlightItemsHtml(highlights) {
-  if (!highlights.length) return '';
-  return `<div class="highlights"><ul>${highlights.map((h) => {
-    const c = CHIP[h.type] || CHIP.other;
-    return `<li class="hl-${c.cls}"><span class="chip ${c.cls}"><span class="chip-ico">${c.ico} </span><span class="chip-txt">${c.label}</span></span><span class="hl-text">${fmtText(h.text)}</span></li>`;
-  }).join('')}</ul></div>`;
 }
 
 function toRssDate(dateStr) {
@@ -187,13 +180,16 @@ ${items}
 `;
 }
 
-export function buildSite({ docsDir = 'docs', output = 'out/site' } = {}) {
+export function readReleases(docsDir, { offline = false } = {}) {
   const versionsDir = path.join(docsDir, 'versions');
-  const data = fs.readdirSync(versionsDir)
+  return fs.readdirSync(versionsDir)
     .filter((file) => /^\d+(?:\.\d+)+(?:[-+][0-9A-Za-z.+-]+)?\.md$/.test(file))
-    .map((file) => readRelease(versionsDir, file))
+    .map((file) => readRelease(versionsDir, file, offline))
     .sort((a, b) => cmpVersion(b.version, a.version));
+}
 
+export function buildSite({ docsDir = 'docs', output = 'out/site' } = {}) {
+  const data = readReleases(docsDir);
   const latest = data[0];
   if (!latest) throw new Error('docs/versions 中没有版本记录');
 
@@ -210,6 +206,16 @@ export function buildSite({ docsDir = 'docs', output = 'out/site' } = {}) {
   const datedMonths = Array.from(monthsMap.keys()).filter((k) => k !== 'undated').sort().reverse();
   const latestMonth = datedMonths[0] || null;
 
+  function timeline(ym, base, list) {
+    const topicLinks = topics.flatMap(({ topic, byVersion }) => {
+      const hits = list.filter(r => r.date?.startsWith(ym)).map(r => byVersion.get(r.version)).filter(Boolean);
+      if (!hits.length) return [];
+      const count = hits.reduce((sum, hit) => sum + hit.count, 0);
+      return [{ href: hits[0].href.replace('../', base), label: topic.shortLabel + ' · ' + count + ' 条' }];
+    });
+    return renderTimeline({ list, months: datedMonths, active: ym, latest: latest.version, base, topicLinks });
+  }
+
   const homeQuickLinks = [
     compareLink,
     { href: 'archive.html', label: `📚 全部 ${data.length} 版归档` },
@@ -222,6 +228,7 @@ export function buildSite({ docsDir = 'docs', output = 'out/site' } = {}) {
   fs.mkdirSync(output, { recursive: true });
   // 保留验证文件、分享封面和供云函数检查线上版本的 Markdown。
   fs.cpSync(docsDir, output, { recursive: true });
+  fs.cpSync(new URL('../lib/web/', import.meta.url), path.join(output, 'assets'), { recursive: true });
   fs.mkdirSync(path.join(output, 'versions'), { recursive: true });
   fs.mkdirSync(path.join(output, 'monthly'), { recursive: true });
   fs.mkdirSync(path.join(output, 'topics'), { recursive: true });
@@ -233,6 +240,7 @@ export function buildSite({ docsDir = 'docs', output = 'out/site' } = {}) {
   fs.writeFileSync(path.join(output, 'index.html'), renderViewer({
     ...viewer,
     quickLinks: homeQuickLinks,
+    timeline: timeline(latestMonth, './', data.slice(0, Math.max(13, monthsMap.get(latestMonth)?.length || 0))),
     metadata: buildMetadata({
       title: HOME_TITLE,
       description: homeDesc,
@@ -367,6 +375,7 @@ export function buildSite({ docsDir = 'docs', output = 'out/site' } = {}) {
         ]),
       ],
     }),
+    page: 'archive',
     heading: `Claude Code 全部历史版本归档（共 ${data.length} 版）`,
     lead: `按发布月份整理的完整 Claude Code 中文更新日志目录，涵盖 v${latest.version} 至早期全部版本。`,
     breadcrumbs: [{ label: '首页', href: './' }, { label: '全部版本归档', href: 'archive.html' }],
@@ -394,18 +403,7 @@ export function buildSite({ docsDir = 'docs', output = 'out/site' } = {}) {
       { href: '../archive.html', label: '全部月份归档' },
     ];
 
-    const bodyHtml = renderMonthlySummary(list, topics) + list.map((r) => `    <article class="card">
-      <div class="card-head">
-        <h2><a href="../versions/${escAttr(r.version)}.html">Claude Code <span class="ver-mono">v${esc(r.version)}</span></a></h2>
-        ${r.date ? `<time class="vdate" datetime="${escAttr(r.date)}">🗓 ${esc(r.date)}</time>` : ''}
-        <span class="pill">${r.total} 条明细</span>
-        <a class="card-more" href="../versions/${escAttr(r.version)}.html">查看完整更新明细 →</a>
-      </div>
-      ${r.highlights.length
-        ? renderHighlightItemsHtml(r.highlights)
-        : `<ul class="entries" style="list-style:none;padding:0;margin:0">${r.entries.slice(0, 4).map((e) => `<li>${fmtText(e)}</li>`).join('')}</ul>`}
-    </article>`).join('\n');
-
+    const bodyHtml = renderMonthlySummary(list, topics);
     const title = `Claude Code ${label}更新汇总｜${list.length} 个版本的亮点与修复`;
     const desc = `汇总 Claude Code ${label}发布的 ${list.length} 个版本（v${list[list.length - 1].version} ~ v${list[0].version}，共 ${totalMonthEntries} 条变更）的核心新功能、改进与关键修复。`;
     fs.writeFileSync(path.join(output, file), renderCollectionPage({
@@ -431,6 +429,8 @@ export function buildSite({ docsDir = 'docs', output = 'out/site' } = {}) {
           ]),
         ],
       }),
+      page: 'monthly',
+      timeline: timeline(ym, '../', list),
       heading: `Claude Code ${label}更新汇总`,
       lead: `${label}共发布 ${list.length} 个版本（v${list[list.length - 1].version} → v${list[0].version}），累计 ${totalMonthEntries} 条更新明细。下方按时间倒序展示每版核心亮点。`,
       breadcrumbs: [
@@ -465,8 +465,12 @@ export function buildSite({ docsDir = 'docs', output = 'out/site' } = {}) {
   const versionsIndex = data.map(({ version, date, total }) => [version, date, total]);
   fs.writeFileSync(path.join(output, 'versions-index.json'), JSON.stringify(versionsIndex));
 
-  const searchIndex = Object.fromEntries(data.map(({ version, entries }) =>
-    [version, entries.map((entry) => entry.toLowerCase())]));
+  // 索引保留原始大小写。分组长度与扁平明细对应，避免为每条记录重复保存类别。
+  const searchIndex = Object.fromEntries(data.map(({ version, entries }) => [version, entries]));
+  const searchMeta = data.map(({ version, date, groups, highlights }) => [
+    version, date, groups.map(g => [g.key, g.count]), highlights.map(h => [h.type, h.text]),
+  ]);
+  fs.writeFileSync(path.join(output, 'search-meta.json'), JSON.stringify(searchMeta));
   fs.writeFileSync(path.join(output, 'search-index.json'), JSON.stringify(searchIndex));
 
   // Google 只读取主机根目录的 robots.txt，项目站通过 Search Console 提交主图。

@@ -102,7 +102,7 @@ export function buildVersionDescription(r) {
 export function contentDates(docsDir) {
   const files = new Map();
   const sources = ['scripts/build-pages.mjs', 'scripts/seo.mjs', 'scripts/topics.mjs',
-    'scripts/compare.mjs', 'lib/render-html.mjs', 'docs/share.png'];
+    'scripts/compare.mjs', 'lib/render-html.mjs', 'lib/display.mjs', 'lib/web/site.css', 'lib/web/site.js', 'lib/web/waves.js', 'docs/share.png'];
   const cwd = path.resolve(docsDir, '..');
   if (path.basename(docsDir) === 'docs') {
     try {

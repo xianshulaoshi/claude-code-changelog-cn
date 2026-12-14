@@ -32,7 +32,7 @@ function checkPages(dir, sitemap) {
     const paths = [...html.matchAll(/<a\b[^>]*\shref="([^"]+)"/g)].map(m => new URL(m[1], url).href);
     links.set(url, paths.filter(u => u.startsWith(SITE_URL.href) && !u.endsWith('/feed.xml')));
     if (file.startsWith('topics/')) {
-      for (const m of html.matchAll(/id="(v[\d.]+)"/g)) anchors.add(url + '#' + m[1]);
+      for (const m of html.matchAll(/\bid="([^"]+)"/g)) anchors.add(url + '#' + m[1]);
       const slug = file.match(/topics\/(.*?)(?:-\d{4}|-undated)?\.html$/)[1];
       topicRows.set(slug, (topicRows.get(slug) || 0) + (html.match(/<li>/g) || []).length);
       if (file === 'topics/commands.html') assert.match(html, /\/simplify 后来叫什么/);
@@ -96,6 +96,18 @@ test('buildSite 生成轻量化首页、SEO 独立版本页与完整索引产物
     // 1. 首页体积与结构断言（原 5.08 MB -> 应远小于 150 KB）
     const homeHtml = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
     const homeSizeKB = Buffer.byteLength(homeHtml, 'utf8') / 1024;
+    for (const asset of ['site.css', 'site.js', 'waves.js', 'ice.webp', 'ember.webp']) {
+      assert.ok(fs.statSync(path.join(outDir, 'assets', asset)).size > 0, asset);
+    }
+    assert.match(homeHtml, /class="timeline"/);
+    assert.match(homeHtml, /data-view="topics"/);
+    assert.match(homeHtml, /id="finder"/);
+    const search = JSON.parse(fs.readFileSync(path.join(outDir, 'search-index.json')));
+    const meta = JSON.parse(fs.readFileSync(path.join(outDir, 'search-meta.json')));
+    assert.equal(meta.length, result.versionsCount);
+    for (const [version, , sizes] of meta) {
+      assert.equal(sizes.reduce((sum, [, n]) => sum + n, 0), search[version].length);
+    }
     assert.ok(homeSizeKB < 150, `首页体积过大: ${homeSizeKB.toFixed(1)} KB`);
     assert.equal((homeHtml.match(/<article class="version\b/g) || []).length, 1, '首页只应包含 1 个主版本卡片，避免重复全量版本');
     assert.equal((homeHtml.match(/<h1[\s>]/g) || []).length, 1, '首页应且仅有一个 h1');
@@ -206,4 +218,7 @@ test('renderHtml 离线单文件模式保持兼容（含全量版本与 hash 导
   assert.match(html, /href="#2\.1\.2"/);
   assert.match(html, /href="#2\.1\.1"/);
   assert.match(html, /<button class="btn pn-btn"/);
+  assert.match(html, /data:image\/webp;base64,/);
+  assert.doesNotMatch(html, /<script.*? src=/);
+  assert.match(html, /data-month="2026-12"/);
 });

@@ -21,13 +21,15 @@ node cli.mjs --versions 2.1.327,2.1.325   # 指定版本
 每次运行产出两个文件（`--no-html` 可跳过网页）：
 
 - `out/versions/<版本号>.md` — Markdown 中文版，**每个版本一个独立文件**
-- `out/index.html` — **单文件网页版**（双击即开，无需服务器）：每版亮点置顶 + 完整明细按类别分组折叠展开、关键词搜索（明细 + 亮点 + 版本号，命中高亮，无命中的分组自动隐藏）、版本侧边导航（滚动联动高亮）、明暗主题自适应（可手动切换）、支持打印；移动端专门优化（紧凑吸顶两行、下滚自动收起顶栏、左右滑动切换版本、安全区适配）
+- `out/index.html` 是可直接打开的单文件网页，样式、脚本和插图均已内嵌。宽屏默认显示黑橙版本阅读器，窄屏默认显示冰晶蓝时间线，可手动切换明暗主题。用 `⌘ K` 或 `Ctrl K` 检索版本、亮点和明细，方向键选择结果，回车定位原文。离线版的对比和归档链接指向线上站点。
 
 再次运行时自动**增量更新**：已翻译过的版本直接读缓存（`out/cache.json`），只为新版本调用 LLM。
 
 只改了网页样式想本地重渲（不抓取、不调 LLM）：
 
 ```bash
+node scripts/rebuild-html.mjs --docs   # 从 docs/versions 的 Markdown 重建 docs/index.html
+node scripts/build-pages.mjs           # 生成多页站点 out/site，包含 lib/web 中的静态资源
 node scripts/rebuild-html.mjs   # 复用 out/raw/CHANGELOG.md + out/cache.json 重建 out/index.html
 ```
 
@@ -107,7 +109,7 @@ node cli.mjs --model glm-4.7
 仓库：<https://github.com/xianshulaoshi/claude-code-changelog-cn>
 
 - `docs/` 保存离线单文件网页和每个版本的 Markdown。`.github/workflows/deploy.yml` 运行 `scripts/build-pages.mjs` 生成轻量化发布目录 `out/site/`：
-  - 首页（`index.html`）仅输出最新版本与近期 12 版亮点速览，配合 `versions-index.json` / `search-index.json` 实现按需跨版本检索，并兼容旧版 `#版本号` 书签自动跳转。
+  - 首页（`index.html`）输出最新版完整内容和近期亮点，时间线按月份或专题切换。版本选择使用 `versions-index.json`，跨版本检索按需读取 `search-index.json` 和 `search-meta.json`，旧版 `#版本号` 书签仍可直接跳转。
   - 独立版本页（`versions/<版本号>.html`）拥有独立 `<h1>`、含核心亮点的 `<title>` / `<meta description>`、默认展开的完整更新明细、语义化 `rel="prev/next"` 导航与 `TechArticle` + `BreadcrumbList` 结构化数据；
   - 版本对比（`compare.html`）支持分享版本区间。月度页汇总分类与相关专题。专题按年份分开，最新年份保留原网址，往年使用 `topics/<slug>-YYYY.html`，全部匹配明细均写入静态 HTML。专题规则与精选节点位于 `scripts/topics.mjs`。
   - 版本发布时间来自上游日志。页面 `dateModified` 与站点地图 `lastmod` 使用中文 Markdown 和页面模板的 Git 修改日期，缺少完整历史时省略。`scripts/seo.mjs` 提供标题、摘要及日期逻辑。
