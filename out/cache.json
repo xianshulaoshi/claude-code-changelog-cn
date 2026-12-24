@@ -22958,5 +22958,18 @@
     ],
     "translatedAt": "2026-12-23T05:30:27.944Z",
     "model": "glm-5.3"
+  },
+  "2.1.358": {
+    "highlights": [
+      {
+        "type": "improvement",
+        "text": "Windows 自动模式下，Git Bash 中目标未显式写出的 rm 命令（如 `rm -rf *`）将主动检查而非直接拒绝"
+      }
+    ],
+    "entries": [
+      "Windows：改进了自动模式，对 Git Bash 中目标未显式写出的 `rm` 命令（例如 `cd out && rm -rf *`）会进行检查，而不是询问或拒绝"
+    ],
+    "translatedAt": "2026-12-24T04:00:28.476Z",
+    "model": "glm-5.3"
   }
 }
